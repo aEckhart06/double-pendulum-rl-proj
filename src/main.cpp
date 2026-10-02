@@ -15,42 +15,33 @@ int main() {
     InitWindow(screenWidth, screenHeight, "test");
     SetTargetFPS(60);
 
-    float mass = 10;
-    float mom_I = (1/3)*mass*50*50;
-
-    RigidBody rect = RigidBody(100, 20, mass, mom_I, {screenWidth/2, screenHeight/4}, {{1,0},{0,1}});
-    // RigidBody rect2 = RigidBody(40, 10, mass, mom_I, {(screenWidth+75)/2, (screenHeight-100)/2}, {{1,0},{0,1}});
-
-    // Global list of rigid bodies
-    // vector<RigidBody> bodies = {rect};
-    int rot = 0;
 
     vector<Body> bodies = {
-        Body(Vect2(screenWidth/2, screenHeight/2), Vect2(0,0), Vect2(0,0), 5),
-        Body(Vect2(screenWidth/4, screenHeight/4), Vect2(0,0), Vect2(0,0), 5)
+        Body(20.0f, Vect2(screenWidth/2, screenHeight/2), Vect2(0,0), Vect2(0,0), 0, 1)
     };
-    World phys_world = World(0, bodies);
+    World phys_world = World(9.81*m, bodies);
 
+    float t = 0.0f;
     while (!WindowShouldClose()) {
 
         float dt = GetFrameTime();
-        // for (RigidBody& rb : bodies) {
-        //     rb.compute_net_force(dt);
-        //     rb.update_state(dt);
-        // }
+
+        // Test code for applying an impulse 
+        if (t < 0.1) {
+            phys_world.bodies[0].apply_impulse(Vect2(300,-300), Vect2(phys_world.bodies[0].pos.x-10, phys_world.bodies[0].pos.y-10));
+        }
+
         phys_world.update_state(dt);
 
         BeginDrawing();
         ClearBackground(RAYWHITE);
-        // for (RigidBody& rb : bodies) {
-        //     rb.draw();
-        // }
-        for (Body& b : bodies) {
-            // b.draw();
-            DrawRectangle(b.pos.x, b.pos.y, 50, 50, RED); 
+        
+        for (Body& b : phys_world.bodies) {
+            DrawPoly({b.pos.x, b.pos.y}, 4, 25, b.theta, RED); 
         }
         
         EndDrawing();
+        t += dt;
     }
     CloseWindow();
     
