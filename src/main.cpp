@@ -2,43 +2,66 @@
 #include "../include/objects.h"
 #include "../include/engine.h"
 #include "raylib.h"
+#include "algorithm"
 #include <vector>
 #include <iostream>
-using namespace std;
 
 int main() {
-    Vector2 dims_meters = {16, 9}; // 16m X 9m
-    float m = 50; // Scale factor: Number of pixes for 1 meter
+    std::cout << "Hello" << std::endl;
+    Vect2 dims_meters = Vect2(16, 9); // 16m X 9m
+    float m = 50; // Scale factor: Number of pixels for 1 meter
     float screenWidth = dims_meters.x*m;
     float screenHeight = dims_meters.y*m;
 
     InitWindow(screenWidth, screenHeight, "test");
     SetTargetFPS(60);
 
+    Vect2 pos = Vect2(400.0f, 300.0f);
+    Vect2 vel = Vect2(0.0f, 0.0f); // Pixels per second
+    Vect2 acc = Vect2(0.0f, 0.0f);
+    Vect2 size = Vect2(20,20); 
+    float theta_1 = 0.0f;
+    float theta_2 = 0.0f;
+    float omega_1 = 0.0f;
+    float omega_2 = 0.0f;
+    float alpha_1 = 0.0f;
+    float alpha_2 = 0.0f;
 
-    vector<Body> bodies = {
-        Body(20.0f, Vect2(screenWidth/2, screenHeight/2), Vect2(0,0), Vect2(0,0), 0, 1)
-    };
-    World phys_world = World(9.81*m, bodies);
+    World phys_world = World(9.81*m, {});
 
     float t = 0.0f;
     while (!WindowShouldClose()) {
 
-        float dt = GetFrameTime();
-
-        // Test code for applying an impulse 
-        if (t < 0.1) {
-            phys_world.bodies[0].apply_impulse(Vect2(300,-300), Vect2(phys_world.bodies[0].pos.x-10, phys_world.bodies[0].pos.y-10));
+        // INPUT KEYS
+        if (IsKeyDown(KEY_LEFT)) {
+            acc.x = -4000;
         }
+        else if (IsKeyDown(KEY_RIGHT)) {
+            acc.x = 4000;
+        }
+        else {acc.x = -50*vel.x;}
 
-        phys_world.update_state(dt);
+        float dt = GetFrameTime();
+        
+        // //////////////////////////
+        // phys_world.update_state(dt);   
+
+
+
+
+
+        // //////////////////////////
 
         BeginDrawing();
         ClearBackground(RAYWHITE);
+
+        DrawRectangleV({pos.x, pos.y}, {size.x, size.y}, RED);
+
+        if (vel.x <= 0) { vel.x = std::max(vel.x+acc.x*dt, -1000.0f); }
+        else if (vel.x > 0) { vel.x = std::min(vel.x+acc.x*dt, 1000.0f); }
         
-        for (Body& b : phys_world.bodies) {
-            DrawPoly({b.pos.x, b.pos.y}, 4, 25, b.theta, RED); 
-        }
+        pos.x += vel.x*dt;
+        
         
         EndDrawing();
         t += dt;

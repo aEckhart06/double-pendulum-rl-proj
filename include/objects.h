@@ -38,21 +38,7 @@ public:
     // void set_rel_state(Vector2 position, Vector2 velocity, Vector2 acceleration);
 };
 
-// class System {
-// private:
-//     Vector2 gravity = {0, 9.81};
-//     float air_resistance = 0;
-//     float time = 0;
-//     vector<RigidBody> bodies;
-// public:
-//     System(vector<RigidBody> bodies);
 
-//     tuple<Vector2, float, float, vector<RigidBody>> get_state();
-
-//     void set_state(Vector2 g, float ar, float t);
-
-//     void update_state();
-// };
 
 void state_to_vector(RigidBody *rb, double *arr);
 

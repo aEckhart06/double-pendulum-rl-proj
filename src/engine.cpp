@@ -7,7 +7,6 @@ Vect2::Vect2(float x, float y) {
     this->x = x;
     this->y = y;
 };
-
 Vect2 Vect2::add(Vect2 other){
     return Vect2(x + other.x, y + other.y);
 };
@@ -31,7 +30,6 @@ float Vect2::cross2d(Vect2 other){
 // RIGID BODY CLASS
 Body::Body(float m, Vect2 x, Vect2 v, Vect2 a, float w, float I)
     : mass(m), pos(x), vel(v), acc(a), omega(w), I(I) {}
-
 void Body::update_state(float dt){
     vel.x += acc.x * dt;
     vel.y += acc.y * dt;
@@ -67,16 +65,13 @@ void World::update_state(float dt){
         // ######################
         // Can we simplify all of this by only computing the impulses?
         // ######################
-        b.compute_net_force({grav});
-        b.compute_net_torque({});
+
+        // Since we're computing motion with Lagrangian mechanics, lets omit these for now.
+        // b.compute_net_force({grav});
+        // b.compute_net_torque({});
         b.update_state(dt);
     }
 }
 void World::detectCollisions(){
     
 }
-
-// COLLISION HELPER CLASS
-std::vector<> CollisionHelper::handleCollisions(objects, contactConstraintsForReuse = []) {
-
-} 

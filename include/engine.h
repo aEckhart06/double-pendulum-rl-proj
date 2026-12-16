@@ -1,5 +1,6 @@
 #include <vector>
 
+// 2D Vector Class
 class Vect2 {
     public:
         float x;
@@ -13,6 +14,7 @@ class Vect2 {
         float cross2d(Vect2 other);
 };
 
+// Body Class
 class Body {
     public:
     float mass;
@@ -30,6 +32,7 @@ class Body {
     void compute_net_torque(std::vector<Vect2> torques);
 };
 
+// World Class
 class World {
     public:
     std::vector<Body> bodies;
@@ -39,8 +42,3 @@ class World {
 
     void detectCollisions();
 };
-
-class CollisionHelper {
-    static std::vector<> handleCollisions(objects, contactConstraintsForReuse = []); // Returns contacts object
-    static void checkCollision(objA, objB, contactConstraintsForReuse = []);
-}
