@@ -1,4 +1,4 @@
-# physics-engine
+# double-pendulum-rl-proj
 ## TODO:
 From the existing code, generalize by creating classes.
 - Create a sim_application class. This is the environment for the simulation. 
