@@ -1,6 +1,7 @@
 // #include "raylib-cpp.hpp"
 #include "../include/objects.h"
 #include "../include/engine.h"
+#include "../include/tuning_slider.h"
 #include "raylib.h"
 #include "algorithm"
 #include <vector>
@@ -8,19 +9,70 @@
 #include <cmath>
 #include <numbers>
 
-float dwdt_1(float theta_1, float theta_2, float omega_1, float omega_2, float g, float mew, Vect2 acc, float l_1, float l_2) {
+namespace {
+struct PendulumState {
+    double theta_1, theta_2; // radians
+    double omega_1, omega_2; // radians per second
 
-    float theta_1_rad = (std::numbers::pi * theta_1) / 180.0;
-    float theta_2_rad = (std::numbers::pi * theta_2) / 180.0;
+    PendulumState operator+(const PendulumState& other) const {
+        return {theta_1 + other.theta_1, theta_2 + other.theta_2,
+                omega_1 + other.omega_1, omega_2 + other.omega_2};
+    }
 
-    float B1 = g*std::sin(theta_1_rad) - acc.x*std::cos(theta_1_rad) - mew * l_2 * std::pow(omega_2, 2) * std::sin(theta_1_rad - theta_2_rad);
-    float B2 = g*std::sin(theta_2_rad) - acc.x*std::cos(theta_2_rad) + l_1 * std::pow(omega_1, 2) * std::sin(theta_1_rad - theta_2_rad);
-    return (B1 - mew * B2 * std::cos(theta_1_rad - theta_2_rad)) / (l_1 * (1 - mew * std::cos(theta_1_rad - theta_2_rad)));
+    PendulumState operator*(double scale) const {
+        return {theta_1 * scale, theta_2 * scale, omega_1 * scale, omega_2 * scale};
+    }
+};
+
+void advance_pendulum(PendulumState& state, double dt, double g, double acc_x,
+                      double joint_mass, double tip_mass, double l_1, double l_2,
+                      double drag_rate, double hinge_damping) {
+    const double total_mass = joint_mass + tip_mass;
+    const double mew = tip_mass / total_mass;
+    const auto determinant = [mew](double cos_delta) {
+        return 1.0 - mew * cos_delta * cos_delta;
+    };
+    const auto derivative = [=](const PendulumState& s) -> PendulumState {
+        const double sin_delta = std::sin(s.theta_1 - s.theta_2);
+        const double cos_delta = std::cos(s.theta_1 - s.theta_2);
+        const double denominator = determinant(cos_delta);
+        // Torque on the second link. The first link feels the opposite torque.
+        const double hinge_torque = hinge_damping * (s.omega_1 - s.omega_2);
+        // Project the pivot-frame acceleration (-acc_x, g) onto each link's tangent.
+        const double B1 = g * std::cos(s.theta_1) + acc_x * std::sin(s.theta_1)
+                        - mew * l_2 * s.omega_2 * s.omega_2 * sin_delta
+                        - hinge_torque / (total_mass * l_1);
+        const double B2 = g * std::cos(s.theta_2) + acc_x * std::sin(s.theta_2)
+                        + l_1 * s.omega_1 * s.omega_1 * sin_delta
+                        + hinge_torque / (tip_mass * l_2);
+        // Mass-proportional drag on both bobs gives -drag_rate * omega after the solve.
+        return {s.omega_1, s.omega_2,
+                (B1 - mew * B2 * cos_delta) / (l_1 * denominator) - drag_rate * s.omega_1,
+                (B2 - B1 * cos_delta) / (l_2 * denominator) - drag_rate * s.omega_2};
+    };
+
+    const double forcing_rate = std::sqrt((std::abs(g) + std::abs(acc_x)) / std::min(l_1, l_2));
+    // Hinge friction relaxes the relative angular velocity fastest when the links line up.
+    const double inverse_length_sum = 1.0 / l_1 + 1.0 / l_2;
+    const double max_hinge_rate = hinge_damping * (inverse_length_sum * inverse_length_sum / joint_mass
+                                                  + 1.0 / (tip_mass * l_2 * l_2));
+    while (dt > 0.0) {
+        // Near alignment the acceleration denominator is small. Limit angular travel
+        // per RK4 step to resolve the rapid change as the links pass each other.
+        const double alignment_scale = std::sqrt(determinant(std::cos(state.theta_1 - state.theta_2)));
+        const double rate = forcing_rate + drag_rate + std::abs(state.omega_1) + std::abs(state.omega_2);
+        const double step_rate = std::max(rate / (0.05 * alignment_scale), max_hinge_rate);
+        const double h = step_rate > 0.0 ? std::min(dt, 1.0 / step_rate) : dt;
+
+        const auto k1 = derivative(state);
+        const auto k2 = derivative(state + k1 * (h / 2.0));
+        const auto k3 = derivative(state + k2 * (h / 2.0));
+        const auto k4 = derivative(state + k3 * h);
+        state = state + (k1 + k2 * 2.0 + k3 * 2.0 + k4) * (h / 6.0);
+        dt -= h;
+    }
 }
-
-Vect2 compute_state_1(Vect2 state) {
-    return Vect2(state.y, dwdt_1());
-}
+} // namespace
 
 
 int main() {
@@ -33,103 +85,65 @@ int main() {
     InitWindow(screenWidth, screenHeight, "test");
     SetTargetFPS(60);
 
-    Vect2 pos = Vect2(400.0f, 300.0f);
+    const Vect2 initial_position(400.0f, 300.0f);
+    Vect2 pos = initial_position;
     Vect2 vel = Vect2(0.0f, 0.0f); // Pixels per second
-    Vect2 acc = Vect2(0.0f, 0.0f);
     Vect2 size = Vect2(20,20); 
 
-    float theta_1 = 45.0f;
-    float theta_2 = -45.0f;
-    float omega_1 = 0.0f;
-    float omega_2 = 0.0f;
-    float alpha_1 = 0.0f;
-    float alpha_2 = 0.0f;
+    const PendulumState initial_pendulum{std::numbers::pi / 4.0, -std::numbers::pi / 4.0, 0.0, 0.0};
+    PendulumState pendulum = initial_pendulum;
     float l_1 = 75.0f;
     float l_2 = 75.0f;
-    float mass = 10.0f;
-    float joint_mass = 0.001f;
-    float g = -9.81*m;
-    float mew = mass / (joint_mass + mass);
+    const float g = 9.81f * m;
+    constexpr double drag_rate = 0.5; // per second, relative to the pivot
+    TuningSlider acceleration{0, "Block acceleration", "%.1f m/s²", 24, 1, 80, 0.5f};
+    TuningSlider friction{1, "Hinge friction", "%.2f N·m·s/rad", 0.2f, 0, 2, 0.05f};
+    TuningSlider joint_mass{2, "Joint mass", "%.3g kg", 1, 0.001f, 10, 0.001f, true};
+    TuningSlider tip_mass{3, "Tip mass", "%.3g kg", 1, 0.001f, 10, 0.001f, true};
+    TuningSlider* sliders[]{&acceleration, &friction, &joint_mass, &tip_mass};
 
+    World phys_world = World(g, {});
 
-    World phys_world = World(9.81*m, {});
-
-    float t = 0.0f;
     while (!WindowShouldClose()) {
-
-        // INPUT KEYS
-        if (IsKeyDown(KEY_LEFT)) {
-            acc.x = -4000;
+        for (auto* slider : sliders) {
+            slider->update();
         }
-        else if (IsKeyDown(KEY_RIGHT)) {
-            acc.x = 4000;
+        const bool restart = IsKeyPressed(KEY_R);
+        if (restart) {
+            pos = initial_position;
+            vel.x = 0.0f;
+            pendulum = initial_pendulum;
         }
-        else {acc.x = -50*vel.x;}
 
-        float dt = GetFrameTime();
-        
-        // //////////////////////////
-        // phys_world.update_state(dt);   
+        const float dt = restart ? 0.0f : GetFrameTime();
+        constexpr float speed_limit = 1000.0f;
+        float target_vel_x = 0.0f;
+        if (IsKeyDown(KEY_LEFT)) target_vel_x = -speed_limit;
+        else if (IsKeyDown(KEY_RIGHT)) target_vel_x = speed_limit;
+        const float max_speed_change = acceleration.value * m * dt;
+        const float next_vel_x = vel.x + std::clamp(target_vel_x - vel.x, -max_speed_change, max_speed_change);
+        const double acc_x = dt > 0.0f ? (next_vel_x - vel.x) / dt : 0.0;
+        const double hinge_damping = friction.value * m * m; // use pixel units in the solver
+        advance_pendulum(pendulum, dt, g, acc_x, joint_mass.value, tip_mass.value, l_1, l_2,
+                         drag_rate, hinge_damping);
+        pos.x += 0.5f * (vel.x + next_vel_x) * dt;
+        vel.x = next_vel_x;
 
-
-        float theta_1_rad = (std::numbers::pi * theta_1) / 180.0;
-        float theta_2_rad = (std::numbers::pi * theta_2) / 180.0;
-
-        // first pendulum
-        DrawLineEx({pos.x, pos.y},{pos.x + l_1 * std::cos(theta_1_rad), pos.y + l_1 * std::sin(theta_1_rad)}, 10,BLUE);
-
-        // second pendulum
-        DrawLineEx({pos.x + l_1 * std::cos(theta_1_rad), pos.y + l_1 * std::sin(theta_1_rad)},{pos.x + l_1 * std::cos(theta_1_rad) + l_2 * std::cos(theta_2_rad), pos.y + l_1 * std::sin(theta_1_rad) + l_2 * std::sin(theta_2_rad)}, 10,GREEN);
-        
-        
-        float B1 = g*std::sin(theta_1_rad) - acc.x*std::cos(theta_1_rad) - mew * l_2 * std::pow(omega_2, 2) * std::sin(theta_1_rad - theta_2_rad);
-        float B2 = g*std::sin(theta_2_rad) - acc.x*std::cos(theta_2_rad) + l_1 * std::pow(omega_1, 2) * std::sin(theta_1_rad - theta_2_rad);
-
-        
-        float dwdt_2 = (B2 - B1 * std::cos(theta_1_rad - theta_2_rad)) / (l_2 * (1 - mew * std::cos(theta_1_rad - theta_2_rad)));
-
-        // compute alpha_1 and alpha_2 using RK4
-        Vect2 state_1 = Vect2(theta_1, omega_1);
-        Vect2 state_1_dt = Vect2(omega_1, dwdt_1());
-
-
-        // float k1 = dt * dwdt_1;
-
-        theta_1_rad = (std::numbers::pi * theta_1 + omega_1*(dt/2)) / 180.0;
-        theta_2_rad = (std::numbers::pi * theta_2 + omega_2*(dt/2)) / 180.0;
-        float _B1 = g*std::sin(theta_1_rad) - acc.x*std::cos(theta_1_rad) - mew * l_2 * std::pow(omega_2 + alpha_2 * (dt/2), 2) * std::sin(theta_1_rad - theta_2_rad);
-        float _B2 = g*std::sin(theta_2_rad) - acc.x*std::cos(theta_2_rad) + l_1 * std::pow(omega_1 + alpha_1 * (dt/2), 2) * std::sin(theta_1_rad - theta_2_rad);
-        // float k2 = dt* (omega_1 + k1/2);
-        //float k2 = dt * (_B1 - mew * _B2 * std::cos(theta_1_rad - theta_2_rad)) / (l_1 * (1 - mew * std::cos(theta_1_rad - theta_2_rad)));
-
-        // float k3 = dt* 
-
-
-        // update system state
-        omega_1 += alpha_1 * dt;
-        omega_2 += alpha_2 * dt;
-        theta_1 += omega_1 * dt;
-        theta_2 += omega_2 * dt;
-
-        // theta_1 = theta_1 + (1/6) * (k1 + 2*k2 + 2*k3 + k4);
-
-
-
-        // //////////////////////////
+        const float theta_1 = static_cast<float>(pendulum.theta_1);
+        const float theta_2 = static_cast<float>(pendulum.theta_2);
+        const Vector2 joint{pos.x + l_1 * std::cos(theta_1), pos.y + l_1 * std::sin(theta_1)};
+        const Vector2 tip{joint.x + l_2 * std::cos(theta_2), joint.y + l_2 * std::sin(theta_2)};
 
         BeginDrawing();
         ClearBackground(RAYWHITE);
-
+        DrawLineEx({pos.x, pos.y}, joint, 10, BLUE);
+        DrawLineEx(joint, tip, 10, GREEN);
         DrawRectanglePro({pos.x, pos.y, size.x, size.y}, {size.x / 2, size.y / 2}, 0.0f, RED);
-
-        if (vel.x <= 0) { vel.x = std::max(vel.x+acc.x*dt, -1000.0f); }
-        else if (vel.x > 0) { vel.x = std::min(vel.x+acc.x*dt, 1000.0f); }
-        
-        pos.x += vel.x*dt;
-        
-        
+        for (const auto* slider : sliders) {
+            slider->draw();
+        }
+        DrawText("Left / Right   Move block       R   Restart swing", 16, 86, 14, DARKGRAY);
         EndDrawing();
-        t += dt;
     }
     CloseWindow();
     
