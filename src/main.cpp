@@ -1,7 +1,7 @@
 // #include "raylib-cpp.hpp"
 #include "../include/objects.h"
 #include "../include/engine.h"
-#include "../include/tuning_slider.h"
+#include "../include/simulation_setup.h"
 #include "raylib.h"
 #include "algorithm"
 #include <vector>
@@ -82,7 +82,7 @@ int main() {
     float screenWidth = dims_meters.x*m;
     float screenHeight = dims_meters.y*m;
 
-    InitWindow(screenWidth, screenHeight, "test");
+    InitWindow(screenWidth, screenHeight, "Pendulum");
     SetTargetFPS(60);
 
     const Vect2 initial_position(400.0f, 300.0f);
@@ -90,32 +90,60 @@ int main() {
     Vect2 vel = Vect2(0.0f, 0.0f); // Pixels per second
     Vect2 size = Vect2(20,20); 
 
-    const PendulumState initial_pendulum{std::numbers::pi / 4.0, -std::numbers::pi / 4.0, 0.0, 0.0};
-    PendulumState pendulum = initial_pendulum;
+    PendulumState initial_pendulum{}, pendulum{};
     float l_1 = 75.0f;
     float l_2 = 75.0f;
     const float g = 9.81f * m;
     constexpr double drag_rate = 0.5; // per second, relative to the pivot
-    TuningSlider acceleration{0, "Block acceleration", "%.1f m/s²", 24, 1, 80, 0.5f};
-    TuningSlider friction{1, "Hinge friction", "%.2f N·m·s/rad", 0.2f, 0, 2, 0.05f};
-    TuningSlider joint_mass{2, "Joint mass", "%.3g kg", 1, 0.001f, 10, 0.001f, true};
-    TuningSlider tip_mass{3, "Tip mass", "%.3g kg", 1, 0.001f, 10, 0.001f, true};
-    TuningSlider* sliders[]{&acceleration, &friction, &joint_mass, &tip_mass};
+    TuningSlider acceleration{0, "Block acceleration", "%.6g m/s²", 24, 1, 80, 0.5f};
+    TuningSlider friction{1, "Hinge friction", "%.6g N·m·s/rad", 0.2f, 0, 2, 0.05f};
+    TuningSlider joint_mass{2, "Joint mass", "%.6g kg", 1, 0.001f, 10, 0.001f, true};
+    TuningSlider tip_mass{3, "Tip mass", "%.6g kg", 1, 0.001f, 10, 0.001f, true};
+    const SimulationSetup::Sliders sliders{&acceleration, &friction, &joint_mass, &tip_mass};
+    SimulationSetup setup({-18000.0 / 201.0, -90.0, 0.0, 0.0}, sliders);
+    bool setup_open = true;
+    bool started = false;
+    constexpr double radians_per_degree = std::numbers::pi / 180.0;
 
     World phys_world = World(g, {});
 
     while (!WindowShouldClose()) {
-        for (auto* slider : sliders) {
-            slider->update();
+        if (!setup_open && IsKeyPressed(KEY_I)) {
+            setup.open();
+            setup_open = true;
+            for (auto* slider : sliders) slider->dragging = false;
         }
-        const bool restart = IsKeyPressed(KEY_R);
+        bool restart = false;
+        const bool was_in_setup = setup_open;
+        if (setup_open) {
+            const auto action = setup.update(started);
+            if (action == SimulationSetup::Action::editing) {
+                BeginDrawing();
+                ClearBackground(RAYWHITE);
+                setup.draw(started);
+                EndDrawing();
+                continue;
+            }
+            setup_open = false;
+            if (action == SimulationSetup::Action::start) {
+                const auto& arm = setup.arm_values_deg;
+                initial_pendulum = {std::remainder(arm[0], 360.0) * radians_per_degree,
+                                    std::remainder(arm[1], 360.0) * radians_per_degree,
+                                    arm[2] * radians_per_degree, arm[3] * radians_per_degree};
+                restart = true;
+                started = true;
+            }
+        } else {
+            for (auto* slider : sliders) slider->update();
+            restart = IsKeyPressed(KEY_R);
+        }
         if (restart) {
             pos = initial_position;
             vel.x = 0.0f;
             pendulum = initial_pendulum;
         }
 
-        const float dt = restart ? 0.0f : GetFrameTime();
+        const float dt = (restart || was_in_setup) ? 0.0f : GetFrameTime();
         constexpr float speed_limit = 1000.0f;
         float target_vel_x = 0.0f;
         if (IsKeyDown(KEY_LEFT)) target_vel_x = -speed_limit;
@@ -142,7 +170,7 @@ int main() {
         for (const auto* slider : sliders) {
             slider->draw();
         }
-        DrawText("Left / Right   Move block       R   Restart swing", 16, 86, 14, DARKGRAY);
+        DrawText("Left / Right   Move block       R   Restart swing       I   Initial conditions", 16, 86, 14, DARKGRAY);
         EndDrawing();
     }
     CloseWindow();

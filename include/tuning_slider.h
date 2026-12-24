@@ -42,7 +42,10 @@ struct TuningSlider {
                                            : (value - minimum) / (maximum - minimum);
         const float handle_x = bar.x + bar.width * fraction;
         DrawText(label, static_cast<int>(bar.x), 12, 16, DARKGRAY);
-        DrawText(TextFormat(value_format, static_cast<double>(value)), static_cast<int>(bar.x), 33, 20, DARKBLUE);
+        const char* value_text = TextFormat(value_format, static_cast<double>(value));
+        const int text_width = MeasureText(value_text, 20);
+        const int font_size = text_width > bar.width ? static_cast<int>(20 * bar.width / text_width) : 20;
+        DrawText(value_text, static_cast<int>(bar.x), 33, font_size, DARKBLUE);
         DrawRectangleRec(bar, LIGHTGRAY);
         DrawRectangleRec({bar.x, bar.y, handle_x - bar.x, bar.height}, BLUE);
         DrawCircleV({handle_x, bar.y + bar.height / 2}, dragging ? 7.0f : 5.0f, DARKBLUE);
